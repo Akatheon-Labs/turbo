@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@73deef8cb1f07b3725263c0e34a3fa74e976bd0c # v1.5.0
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.1
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@73deef8cb1f07b3725263c0e34a3fa74e976bd0c # v1.5.0
+      - uses: akatheon/turbo@<the same SHA> # v1.5.1
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -88,7 +88,9 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which names the suite:
+Upgrading from 1.5.0: nothing to change, and nothing is recorded again (1.5.1 reads 1.5.0's certificates, and 1.5.0
+reads 1.5.1's). Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
+names the suite:
 certificates an earlier Turbo recorded are not read, so pull requests run every test, and say so, until main's next
 `refresh` records the suite again (once, in full, and as long as a first recording takes). That refresh keeps the
 earlier certificates beside the new ones as `certs.earlier.json`, scrubbed as every certificate Turbo writes is.
@@ -358,18 +360,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@73deef8cb1f07b3725263c0e34a3fa74e976bd0c # v1.5.0
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.1
 ```
 
-`v1` moves to each 1.x release, and `v1.4` to each 1.4.x release, only after that release has passed Akatheon's release
+`v1` moves to each 1.x release, and `v1.5` to each 1.5.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.5.0`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.5.1`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.5.0 akatheon-turbo-1.5.0-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.5.0-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.5.1 akatheon-turbo-1.5.1-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.5.1-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
