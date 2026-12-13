@@ -3,8 +3,9 @@
 Runs only the tests a pull request can affect, with cryptographically signed receipts of what ran, what was skipped
 and why.
 
-Start in **shadow** mode: your full suite still runs, and the job summary shows what Akatheon Turbo would have skipped
-and whether skipping it would have missed a failure. Switch a job to **enforce** when you trust what you see.
+Start in **shadow** mode: your full suite still runs, and the job summary shows what Akatheon Turbo would have skipped,
+whether skipping it would have missed a failure, and about how long the test step would have taken (estimated from the
+run's own timings). Switch a job to **enforce** when you trust what you see.
 
 ## Use
 
@@ -29,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@d3f1d11a5c2e1f0c7d7c1319a6dc039991f114ec # v1.4.4
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.0
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -42,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@d3f1d11a5c2e1f0c7d7c1319a6dc039991f114ec # v1.4.4
+      - uses: akatheon/turbo@<the same SHA> # v1.5.0
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -87,36 +88,25 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.4.3: nothing to change. Certificates 1.4.3 recorded are read where 1.4.3 read the command as 1.4.4
-does. Two kinds are not read, so pull requests run every test, and say why, until main's next `refresh` records the
-suite again (once, in full): a Vitest 5 suite's (Vitest's module cache hid some of what the compiler read for each
-file), and those of a command whose `--` 1.4.3 read otherwise (below). A Jest or Vitest command that writes its own
-results file (`--outputFile`) no longer fails pull request jobs with every test passing; its recording still keeps no
-certificates, so its pull requests run every test.
-Upgrading from 1.4.2: nothing to change. A Vitest or Jest command that names its config in two words (`vitest --config
-vitest.config.mjs --run`, `jest -c jest.config.js`) works as written: 1.4.2 took the config's file for a test path and
-dropped it, so the recording kept no coverage and every pull request job failed (`--config=FILE` was not affected).
-A command with options the recording also sets in each file's own run (a Jest worker count, Jest's `--cacheDirectory`
-or `--coverageDirectory`, Vitest's `--passWithNoTests` or `--watch=false`) still records no coverage, as on 1.4.2, so
-every test runs on every pull request; the summary now says why.
-Certificates 1.4.2 recorded for such a suite hold no passing test: pull requests run every test, and pass, until main's
-next `refresh` records the suite again (once, in full).
-Upgrading from 1.4.1: nothing to change. In a suite that uses pytest-dependency, certificates an earlier version recorded
-are read as an earlier Turbo's: pull requests run every test, and say so, until main's next `refresh` records every
-test again (once, and as long as a first recording takes), since earlier versions could record a test with `depends=`
-without the code it calls.
-Upgrading from 1.4.0: nothing else to change. Main's next `refresh` removes from the certificates the hashes of environment
-values 1.4.0 kept (below, "What it downloads and what it sends"); cache entries 1.4.0 saved for older commits keep them
-until GitHub evicts them (7 days unused), or delete them now with `gh cache delete --all --repo OWNER/REPO` (the next
-`refresh` records every test again). Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved (in a suite that uses pytest-dependency, as from 1.4.1), and main's next `refresh`
-records every test again once, saying so (1.4 adds what each test needs from its environment), then updates only what
-each merge touched. Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run
-the full suite, and say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key
-names the suite, so entries an earlier Turbo saved are never restored; GitHub evicts them after 7 days unused.
+Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which names the suite:
+certificates an earlier Turbo recorded are not read, so pull requests run every test, and say so, until main's next
+`refresh` records the suite again (once, in full, and as long as a first recording takes). That refresh keeps the
+earlier certificates beside the new ones as `certs.earlier.json`, scrubbed as every certificate Turbo writes is.
+Rolling back to 1.4.4 works the same way in reverse (1.4.4 does not read 1.5's certificates). From 1.4.0: cache entries
+1.4.0 saved for older commits keep the hashes of environment values it recorded (below, "What it downloads and what it
+sends") until GitHub evicts them (7 days unused), or delete them now with `gh cache delete --all --repo OWNER/REPO`.
+From 1.3.1 or 1.2: since 1.3.2 the cache key names the suite, so entries those versions saved are never restored;
+GitHub evicts them after 7 days unused. Fixed along the way, with nothing to change: since 1.4.3 a Vitest or Jest
+command that names its config in two words (`vitest --config vitest.config.mjs --run`, `jest -c jest.config.js`) works
+as written, and since 1.4.4 a Jest or Vitest command that writes its own results file (`--outputFile`) no longer fails
+pull request jobs with every test passing.
 Recording sets up your session, package and module fixtures once per recording process, so a fixture that builds a
-wheel or starts a server runs once per process, not once per test. When your command uses `-n` (pytest-xdist), your
-conftest's guards for parallel workers still hold. A test that cannot be recorded alongside others is recorded again on
-its own.
+wheel or starts a server runs once per process, not once per test. When your command uses `-n` (pytest-xdist), each
+recording process is one of xdist's workers, as your CI's are: its worker name and the `workerinput` xdist's controller
+gives a worker (your plugins' `pytest_configure_node` included), so your conftest's guards and per-worker setup for
+parallel workers still hold, and as many recording processes run as your command's `-n` asks (at most one per CPU;
+`record-processes` sets another number). A command without `-n` recorded in several processes gives each its own
+pytest-django test database. A test that cannot be recorded alongside others is recorded again on its own.
 Certificates live in GitHub's Actions cache, one set per suite: the certificates folder, the runner's OS and
 architecture, the `suite` input and your test command's own arguments name it, leaving out the options that only split
 or parallelise a run (`--splits`, `--group`, `--num-shards`, `--shard-id`, `-n`, `--dist`). So the refresh, the plan and
@@ -134,7 +124,9 @@ runs, and the summary says so. Recording needs Python 3.12 or later, so a lane o
 |---|---|---|
 | `mode` | `shadow` | `shadow`, `enforce`, `record`, `refresh` or `plan` (below) |
 | `command` | (required) | your test command, as you run it today |
+| `working-directory` | | the folder the command runs in, from the workspace, as a `run:` step's `working-directory` (a `uses:` step cannot take GitHub's own key, and a job's `defaults.run.working-directory` does not reach it); the same in the suite's refresh, record, plan and test jobs. The other inputs' paths stay named from the repository's top level |
 | `file-mode` | | `record` and `refresh`: test files to record whole, in one process, one per line (rarely needed: shared fixtures are set up once already) |
+| `record-processes` | | `record` and `refresh` (pytest): how many recording processes run at once (default: one per CPU the job may use, never more than your command's own `-n N`) |
 | `certs-dir` | `.akatheon-ci` | where certificates live on the runner |
 | `suite` | | a name for this suite's certificates, the same in its refresh, plan and test jobs: one per Python version in a matrix, or one per suite when a repository has several |
 | `base` | | override the revision the certificates describe |
@@ -267,23 +259,28 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   `python -m pytest backend/tests` or `python -m pytest -c backend/pytest.ini backend/tests`): Turbo names the tests from
   the repository root by adding `--rootdir` to the command when it has none; the config's own folder still decides what
   its paths mean.
-- Turbo works from the repository's top level, where the action runs. A step that runs it from a subfolder runs every
-  test and keeps no certificates, and a notice says why.
-- Forms Turbo does not follow keep no certificates, and a notice names the form: the record and refresh steps pass
-  without recording, and pull request jobs run the command as written, with every test. Such a form is one two
-  versions of a package manager read differently (pnpm 9 and 10 read `pnpm test -- <words>` and `pnpm test -t <name>`
-  differently: name your pnpm in package.json's `packageManager`, or write `pnpm run test <words>`), or one whose words
-  the package manager or the runner reads otherwise than Turbo can follow (below).
+- A test step that runs in a package folder: Vitest, Jest and pytest record and select there. The folder is read from
+  the `working-directory` input, one leading `cd <folder> &&` in the command, a step that starts below the top level, or
+  one package manager's one-package form (`pnpm --filter <package>`, `pnpm -C <folder>`, `yarn --cwd <folder>`,
+  `yarn workspace <package>`, `npm --prefix <folder>`, `npm -w <package>`). Package scripts come from the package.json
+  nearest the folder, and every path in certificates, receipts and the other inputs is named from the repository's top
+  level. pytest runs in the folder as your workflow runs it, with the root, config and `testpaths` its own config gives
+  it, so tests that open files by paths relative to the folder find them and your options see the test names they
+  always did; Turbo names tests and files from the top level. Go, RSpec and Playwright in a package folder, and a
+  command there that is not a test runner's own (a script, a make target), run every test and keep no certificates,
+  and a notice says why.
+- Forms Turbo does not follow run as written, with every test, and a notice names the form: a command for every package
+  (`pnpm -r`, `npm --workspaces`), a package pattern or more than one package, a shell form beyond one leading `cd`, and
+  a form two versions of a package manager read differently (pnpm 9 and 10 read `pnpm test -- <words>` and
+  `pnpm test -t <name>` differently: name your pnpm in package.json's `packageManager`, or write
+  `pnpm run test <words>`), `npm --prefix <folder> exec`, which runs in the step's own folder, and a program after
+  pnpm's folder flag or filter (`pnpm --filter web vitest`, which runs nothing: write `pnpm --filter web exec vitest`).
 - `--` in your command is read as your package manager hands it on and as the runner reads it. npm, `npm exec` and Yarn 1
-  strip the first `--` and read the options before it as their own (Turbo then does not follow the command, saying so);
+  strip the first `--` and read the options before it as their own (Turbo then runs the command as written, saying so);
   pnpm's `run`, a script or program named directly, `pnpm exec`, `npx`, pnpm 10's `test` and Yarn 2 or later hand it to
   the runner. Vitest then ignores every word after it, and so does Turbo, saying so; Jest reads them as test
-  path patterns, which Turbo does not follow. Since 1.4.4 a recording's certificates name the runner words it ran, and
-  a pull request whose command reads to other words runs every test. Certificates 1.4.2 or 1.4.3 recorded are read
-  where those versions read the command as 1.4.4 does; where they read a `--` otherwise, pull requests run every test
-  until main's next `refresh` records the suite again. Their Vitest 5 certificates are not read at all (Vitest's module
-  cache hid some of what the compiler read for each file): pull requests run every test until that refresh, which
-  records the suite again, once.
+  path patterns, which Turbo does not follow (the step runs as written). Since 1.4.4 a recording's certificates name the
+  runner words it ran, and a pull request whose command reads to other words runs every test.
 - pytest-dependency: a test file whose tests declare `depends=` is recorded whole, in its own order, and a pull request
   job keeps your command's paths and runs each selected test's prerequisites with it. Not followed: a prerequisite named
   at run time through a helper module, a conftest.py fixture or a plugin, or a test of another file named at run time;
@@ -361,18 +358,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@d3f1d11a5c2e1f0c7d7c1319a6dc039991f114ec # v1.4.4
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.0
 ```
 
 `v1` moves to each 1.x release, and `v1.4` to each 1.4.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.4.4`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.5.0`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.4.4 akatheon-turbo-1.4.4-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.4.4-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.5.0 akatheon-turbo-1.5.0-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.5.0-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 

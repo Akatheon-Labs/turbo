@@ -13,8 +13,14 @@ inputs:
   command:
     description: The test command as you run it today, for example "python -m pytest -n 4 tests"
     required: true
+  working-directory:
+    description: "The folder the test command runs in, from the workspace, as a run: step's working-directory (a uses: step cannot take GitHub's own key, and a job's defaults.run.working-directory does not set this one); the same in the suite's refresh, record, plan and test jobs. Paths in the other inputs stay named from the repository's top level (default - the workspace)"
+    default: ""
   file-mode:
     description: "record and refresh: test files whose tests share an expensive fixture, one per line"
+    default: ""
+  record-processes:
+    description: "record and refresh (pytest): how many recording processes run at once (default - one per CPU the job may use, and never more than the command's own -n N)"
     default: ""
   certs-dir:
     description: Where the certificates live on the runner
@@ -107,11 +113,14 @@ outputs:
 runs:
   using: composite
   steps:
+    # both steps start in the workspace, whatever a job's defaults say, so certs-dir is the cache steps' path
     - name: Akatheon Turbo suite
       id: suite
       shell: bash
+      working-directory: ${{ github.workspace }}
       env:
         AKCI_COMMAND: ${{ inputs.command }}
+        AKCI_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         AKCI_CERTS_DIR: ${{ inputs.certs-dir }}
         AKCI_SUITE: ${{ inputs.suite }}
       run: bash "${{ github.action_path }}/run.sh" key
@@ -128,10 +137,13 @@ runs:
     - name: Akatheon Turbo
       id: run
       shell: bash
+      working-directory: ${{ github.workspace }}
       env:
         AKCI_MODE: ${{ inputs.mode }}
         AKCI_COMMAND: ${{ inputs.command }}
+        AKCI_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         AKCI_FILE_MODE: ${{ inputs.file-mode }}
+        AKCI_RECORD_PROCESSES: ${{ inputs.record-processes }}
         AKCI_CERTS_DIR: ${{ inputs.certs-dir }}
         AKCI_SUITE: ${{ inputs.suite }}
         AKCI_CERTS_RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
