@@ -79,6 +79,9 @@ inputs:
   test-removal:
     description: "report (default): the receipt lists the tests a change removes | fail: the job also fails when a change removes tests"
     default: ""
+  security:
+    description: "off (default) | shadow: before the tests, TurboSec checks the change (packages a lockfile adds, agent and MCP configuration, secrets in added lines, CI workflows, binaries) and reports, never changing the job | enforce: a high finding fails the step before any test runs (licensed runs; otherwise it reports as shadow). No network call; a file the check cannot finish is a high finding, and a base commit that cannot be fetched never fails the job. Outputs a SARIF 2.1.0 log for code scanning and a summary signed with the receipt's key"
+    default: "off"
 outputs:
   selected:
     description: Tests selected
@@ -89,6 +92,18 @@ outputs:
   receipt:
     description: Path of the signed receipt
     value: ${{ steps.run.outputs.receipt }}
+  security-verdict:
+    description: "security: passed | failed (a high finding) | error (the change could not be read, such as a base commit that cannot be fetched; nothing blocked) | skipped (no change to check, or plan) | empty when security is off"
+    value: ${{ steps.run.outputs.security-verdict }}
+  security-high:
+    description: "security: the number of high findings"
+    value: ${{ steps.run.outputs.security-high }}
+  security-sarif:
+    description: "security: path of the SARIF 2.1.0 log (for github/codeql-action/upload-sarif)"
+    value: ${{ steps.run.outputs.security-sarif }}
+  security-summary:
+    description: "security: path of the signed verification summary (an in-toto statement in a DSSE envelope, signed with the receipt's key)"
+    value: ${{ steps.run.outputs.security-summary }}
   matrix:
     description: "plan: the sharded job's matrix as JSON (an include list of {group, splits}, and {bin} with bins), for strategy.matrix: fromJSON(...)"
     value: ${{ steps.run.outputs.matrix }}
@@ -123,7 +138,7 @@ runs:
         AKCI_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         AKCI_CERTS_DIR: ${{ inputs.certs-dir }}
         AKCI_SUITE: ${{ inputs.suite }}
-      run: bash "${{ github.action_path }}/run.sh" key
+      run: bash "$GITHUB_ACTION_PATH/run.sh" key
     - name: Restore certificates
       id: restore
       if: inputs.mode != 'record'
@@ -164,8 +179,9 @@ runs:
         AKCI_ALWAYS_RUN_TOUCHING: ${{ inputs.always-run-touching }}
         AKCI_FULL_SUITE_ON: ${{ inputs.full-suite-on }}
         AKCI_TEST_REMOVAL: ${{ inputs.test-removal }}
+        AKCI_SECURITY: ${{ inputs.security }}
         AKCI_GITHUB_TOKEN: ${{ github.token }}
-      run: exec bash "${{ github.action_path }}/run.sh"
+      run: exec bash "$GITHUB_ACTION_PATH/run.sh"
     - name: Save certificates
       if: inputs.mode == 'record' || inputs.mode == 'refresh'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0

@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@2f05bdc668d24285188b398fcf9876adf59f6e35 # v1.5.1
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.2
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@2f05bdc668d24285188b398fcf9876adf59f6e35 # v1.5.1
+      - uses: akatheon/turbo@<the same SHA> # v1.5.2
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -88,8 +88,8 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.5.0: nothing to change, and nothing is recorded again (1.5.1 reads 1.5.0's certificates, and 1.5.0
-reads 1.5.1's). Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
+Upgrading from 1.5.1 or 1.5.0: nothing to change, and nothing is recorded again (1.5.2 reads their certificates,
+and they read 1.5.2's). Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
 names the suite:
 certificates an earlier Turbo recorded are not read, so pull requests run every test, and say so, until main's next
 `refresh` records the suite again (once, in full, and as long as a first recording takes). That refresh keeps the
@@ -148,10 +148,13 @@ runs, and the summary says so. Recording needs Python 3.12 or later, so a lane o
 | `always-run-touching` | | file patterns, one per line (`auth/**`): every test that read, loaded or ran a matching file runs on every pull request |
 | `full-suite-on` | `codeowners` | what else runs every test: `codeowners` (a change to CODEOWNERS), file patterns one per line, or `none`. A change to the running workflow, or to a Python dependency manifest or lockfile, always runs every test (npm: see "Dependency changes" above) |
 | `test-removal` | `report` | `report`: the receipt lists the tests a change removes; `fail`: the job also fails when a change removes tests |
+| `security` | `off` | `shadow`: TurboSec checks the change before the tests and reports; `enforce`: a high finding fails the step before any test runs (below) |
 
 Outputs: `selected`, `known` (tests with certificates) and `receipt` (the signed receipt's path); with `plan`, also
 `matrix`, `bins`, `fits-one-job`, `skip`, `basis`, `jobs` (how many test jobs the matrix starts) and `billed-minutes`
 (the runner minutes the plan and its jobs are estimated to bill, where test times are known).
+With `security`, also `security-verdict` (`passed`, `failed`, `error` or `skipped`), `security-high`, `security-sarif`
+(the SARIF log's path) and `security-summary` (the signed summary's path).
 
 ## Your team's rules
 
@@ -164,6 +167,64 @@ Rules you set beside what a change selects. They only ever add tests.
 - The receipt and the job summary say how many tests each rule added. They also list the tests a change removes (a
   deleted test file's tests, and tests pytest no longer collects from a file it still collects); with
   `test-removal: fail` the job fails when there are any.
+
+## Pre-test security checks: `security`
+
+Since 1.5.2, with `security: shadow` or `security: enforce`, TurboSec checks what a change brings in before this step
+runs any test, on the runner, with no model and no network call:
+- **packages a lockfile adds** (npm, pnpm, Yarn, uv, Poetry, Pipenv, `requirements*.txt` and the files it takes in with
+  `-r`, Cargo): a name one letter from a popular package of the same registry, a popular name with an affix added, a name
+  popular only on another registry, an install script, a source outside the registry; an entry that installs another
+  package's archive, or moves to another host, under a name you already use; a package index the change adds; a lockfile
+  that cannot be read;
+- **agent and MCP configuration**: servers run from an unpinned package, over plain HTTP or a tunnel, a secret written
+  into the file, hooks that download and run;
+- **secrets** in the lines the change adds, and key files that hold a private key;
+- **CI workflows**: text an outsider writes (a title, a branch name, a comment) that reaches a script, followed through
+  environment variables, outputs, reusable workflows and the repository's own actions; a workflow with the project's own
+  rights (`pull_request_target`, a comment, a finished run) that runs a pull request's code; actions not pinned to a
+  commit; write-all or inherited tokens;
+- **binaries** the change adds: PIE, RELRO, a non-executable stack, stack protection, CET or BTI, and 16 KB segment
+  alignment (Android).
+
+The change is the pull request's (from its base commit), the merge queue group's, or a push's (from the commit before);
+a run with no such change (a new branch, a manual run) checks nothing and says so. `shadow` reports in the job summary,
+as warnings on the lines, and in the outputs, and never changes the job. `enforce` fails the step on a high finding
+before any test runs; it needs a licensed run (a valid key, or a public repository), and otherwise reports as `shadow`.
+The step runs where your workflow puts it: what an earlier step installed has already run its install scripts.
+
+A change is judged by what it brings in: a finding that was already in a file the change edits is listed as a note and
+blocks nothing. A file is judged under every name a symbolic link gives it. A file the check cannot finish reading is
+itself a high finding (`not-checked`), and so is a change it cannot finish within two minutes, so one odd file cannot
+switch the check off. What lies outside the change (a base commit that cannot be fetched) never fails the job in either
+mode: the summary says so and the tests run. These are checks of names, sources and shapes: they do not read what a
+package's code does.
+
+A finding your team has looked at and accepts goes in `.github/turbosec-allow.txt`, one per line: `package NAME` (a
+lockfile finding about that package; one about several needs each of them listed), `rule ID` (every finding of a rule) or
+`path PATH` (every finding in that file, or in that folder); `#` starts a comment. The file is read at the change's base
+only, so a pull request cannot accept its own findings: an accepted finding is still listed, as a note that says so, and
+no longer fails `enforce`.
+
+Findings name a rule, a file and a line in fixed words, never the text they matched. Each run writes a SARIF 2.1.0 log
+(`security-sarif`), for GitHub code scanning:
+
+```yaml
+      - uses: akatheon/turbo@v1
+        id: turbo
+        with:
+          command: python -m pytest tests
+          security: shadow
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && steps.turbo.outputs.security-sarif != ''
+        with:
+          sarif_file: ${{ steps.turbo.outputs.security-sarif }}
+```
+
+(`upload-sarif` needs `security-events: write`.) Each run also writes a verification summary of the checked commit
+(`security-summary`): an in-toto statement (SLSA verification summary v1) in a DSSE envelope, signed with the receipt's
+key, which says whether the commit passed and whether the verdict was enforced. The check's only other process is
+`git`, on your repository, with the licence key, the signing key and the job's token removed from its environment.
 
 ## Sharded jobs: `plan`
 
@@ -318,13 +379,14 @@ a selected test runs whole, so a run never selects fewer tests than the default.
 
 The action downloads one release archive from `dl.akatheon.com`, pinned by SHA-256 in `run.sh`, and runs nothing that
 does not match. When the archive cannot be downloaded or does not match, none of it runs: your test command runs as
-written, every test, and the job summary says why. Akatheon never blocks a build. To keep even that download inside your
-network, mirror the archive and set `AKATHEON_TURBO_URL` to it in the step's `env` (an `https://` address, or a file on
-the runner); the SHA-256 check still applies. A Vitest project with no `@vitest/coverage-v8` also has the recording fetch
-that one package from the npm registry your project and runner are configured for. Zero source code, secrets, test
-names, or logs ever leave your runner (the optional numeric receipt summary is turned off with `telemetry: off`, which
-an Enterprise key allows). Certificates stay in your repository's Actions cache, and
-receipts on the runner and in your job's summary.
+written, every test, and the job summary says why. Akatheon never blocks a build. To keep even that download inside
+your network, mirror the archive and set `AKATHEON_TURBO_URL` to it in the step's `env` (an `https://` address, or a
+file on the runner); the SHA-256 check still applies. A Vitest project with no `@vitest/coverage-v8` also has the
+recording fetch that one package from the npm registry your project and runner are configured for. The `security` check
+opens no connection; on a shallow checkout it fetches the change's base commit from your repository's own remote, as
+the selection does. Zero source code, secrets, test names, or logs ever leave your runner (the optional numeric receipt
+summary is turned off with `telemetry: off`, which an Enterprise key allows). Certificates stay in your repository's
+Actions cache, and receipts on the runner and in your job's summary.
 
 The licence key is checked on the runner, against Akatheon's public key, with no network call. With a valid key, and
 unless `telemetry` is `off`, the action makes two calls to `turbo.akatheon.com`, each authenticated with that key
@@ -360,18 +422,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@2f05bdc668d24285188b398fcf9876adf59f6e35 # v1.5.1
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.2
 ```
 
 `v1` moves to each 1.x release, and `v1.5` to each 1.5.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.5.1`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.5.2`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.5.1 akatheon-turbo-1.5.1-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.5.1-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.5.2 akatheon-turbo-1.5.2-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.5.2-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 

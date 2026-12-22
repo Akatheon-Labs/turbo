@@ -4,8 +4,8 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.5.1
-SHA256=119319c8c30a7742f1eeb55218571fe7a3a7ae5e3c57730935f5313f53323596
+VERSION=1.5.2
+SHA256=f99272a84b2364f35d1f9ac9571f255c4b042f86157b329b2930918473dc9b29
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 ARG=${1:-}
@@ -108,11 +108,11 @@ NAMED=${CERTS%/}; NAMED=${NAMED#./}
 case "$NAMED" in
   /* | *..*) ;;
   */*)
-    PREFIX=$(git rev-parse --show-prefix 2>/dev/null || true)
+    PREFIX=$(git -c safe.directory='*' rev-parse --show-prefix 2>/dev/null || true)
     if [ -n "$PREFIX" ]; then LINE="$PREFIX$NAMED/"; fi
     ;;
 esac
-if EXCLUDE=$(git rev-parse --git-path info/exclude 2>/dev/null) && ! grep -qxF "$LINE" "$EXCLUDE" 2>/dev/null; then
+if EXCLUDE=$(git -c safe.directory='*' rev-parse --git-path info/exclude 2>/dev/null) && ! grep -qxF "$LINE" "$EXCLUDE" 2>/dev/null; then
   mkdir -p "$(dirname "$EXCLUDE")"
   echo "$LINE" >> "$EXCLUDE"
 fi
