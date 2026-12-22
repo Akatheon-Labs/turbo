@@ -4,8 +4,8 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.5.2
-SHA256=f99272a84b2364f35d1f9ac9571f255c4b042f86157b329b2930918473dc9b29
+VERSION=1.5.3
+SHA256=bdea1ecdb8dbf0547e760d9aac56df414ebfd6e7e4129212211f4625792bd169
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 ARG=${1:-}
@@ -56,6 +56,30 @@ fallback() {
     cd | pushd | cd[[:space:]]* | pushd[[:space:]]*) CMD=(bash -c "$AKCI_COMMAND") ;;
     *) eval "CMD=($AKCI_COMMAND)" ;;
   esac
+  # one job of a split suite may be alone here (its download failed) while the others run their shares of the selection:
+  # its share of the whole suite is another cut, and a selected test could fall in neither. It runs every test, unsplit,
+  # as the program does where it cannot select (action.rs, whole). A cause every job shares keeps the split
+  if [ "${AKCI_MODE:-shadow}" = enforce ] && { [ "${2:-}" = alone ] || [ -n "${AKCI_BINS:-}" ]; }; then
+    local keep=() i=0 o v had=${#CMD[@]}
+    while [ "$i" -lt "${#CMD[@]}" ]; do
+      case "${CMD[$i]}" in *=*) o=${CMD[$i]%%=*}; v=${CMD[$i]#*=} ;; *) o=${CMD[$i]}; v=${CMD[$((i + 1))]:-} ;; esac
+      if [[ $o =~ ^--(splits|group|num-shards|shard-id)$ && $v =~ ^[0-9]+$ ]] || [[ $o = --splitting-algorithm ]] ||
+         [[ $o = --shard && $v =~ ^[0-9]+/[0-9]+$ ]] || [[ $o = --partition && $v =~ ^([a-z]+:)?[0-9]+/[0-9]+$ ]]; then
+        [ "$o" != "${CMD[$i]}" ] || i=$((i + 1))
+      else
+        keep+=("${CMD[$i]}")
+      fi
+      i=$((i + 1))
+    done
+    if [ "${CMD[0]}" = bash ] && [ "${CMD[1]:-}" = -c ]; then
+      keep=(bash -c "$(printf '%s' "$AKCI_COMMAND" | sed -E 's#[[:space:]]--(splits|group|num-shards|shard-id)[=[:space:]]+[0-9]+##g; s#[[:space:]]--splitting-algorithm[=[:space:]]+[^[:space:]]+##g; s#[[:space:]]--shard[=[:space:]]+[0-9]+/[0-9]+##g; s#[[:space:]]--partition[=[:space:]]+([a-z]+:)?[0-9]+/[0-9]+##g')")
+      [ "${keep[2]}" = "$AKCI_COMMAND" ] || had=0
+    fi
+    if [ "${#keep[@]}" != "$had" ]; then
+      echo "::notice title=Akatheon Turbo::this job runs every test, without its split: another job's share of the selection is not this job's share of the whole suite"
+      CMD=("${keep[@]}")
+    fi
+  fi
   exec env -u AKCI_LICENSE_KEY -u AKATHEON_CI_TOKEN -u AKCI_SIGNING_KEY -u AKCI_GITHUB_TOKEN -u ANTHROPIC_API_KEY \
     -u OPENAI_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u AZURE_API_KEY "${CMD[@]}"
 }
@@ -81,23 +105,39 @@ if [ ! -f "$DIR/.verified" ]; then
     # 1.5: air-gapped (run-circleci.sh): the archive installed beforehand, copied (no curl, no network), checked below
     if ! cp "$AKATHEON_TURBO_ARCHIVE" "$DIR.tar.gz" 2>/dev/null; then
       rm -f "$DIR.tar.gz"
-      fallback "the release archive is not installed at $AKATHEON_TURBO_ARCHIVE"
+      fallback "the release archive is not installed at $AKATHEON_TURBO_ARCHIVE" alone
     fi
   elif ! curl -fsSL --proto '=https,file' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 20 --max-time 180 \
        --retry 3 --retry-delay 2 --retry-max-time 240 "$URL" -o "$DIR.tar.gz"; then
     rm -f "$DIR.tar.gz"
-    fallback "the release archive could not be downloaded"
+    WHY="the release archive could not be downloaded"
+    command -v curl > /dev/null || WHY="$WHY (this job's system has no curl)"
+    fallback "$WHY" alone
   fi
-  if ! echo "$SHA256  $DIR.tar.gz" | sha256sum -c --quiet - ; then
+  # 1.5.3: the digest compared here: Alpine's sha256sum knows no --quiet, and a good archive was called a bad one
+  if [ "$(sha256sum < "$DIR.tar.gz" | cut -d' ' -f1)" != "$SHA256" ]; then
     rm -f "$DIR.tar.gz"
-    fallback "the downloaded archive does not match its pinned SHA-256, so none of it ran"
+    fallback "the downloaded archive does not match its pinned SHA-256, so none of it ran" alone
   fi
   if ! tar -xzf "$DIR.tar.gz" -C "$DIR" --strip-components=1; then
     rm -rf "$DIR" "$DIR.tar.gz"
-    fallback "the release archive could not be unpacked"
+    fallback "the release archive could not be unpacked" alone
   fi
   rm -f "$DIR.tar.gz"
   touch "$DIR/.verified"
+fi
+
+# 1.5.3: where the program cannot be started (a job's container with an older glibc, Alpine's musl, a temp folder mounted
+# noexec), the tests run as written. Until 1.5.2 the step failed there and no test ran. Asked with no command, a program
+# that starts exits with 2
+STARTS=0
+SAID=$("$DIR/bin/akatheon-ci" 2>&1) || STARTS=$?
+if [ "$STARTS" != 2 ]; then
+  HAS=$(getconf GNU_LIBC_VERSION 2>/dev/null) || HAS="no glibc"
+  if [ "$STARTS" != 126 ] && { [ "$HAS" = "no glibc" ] || [[ $SAID == *GLIBC_* ]]; }; then
+    fallback "Akatheon Turbo cannot be loaded on this job's system: it needs glibc 2.34 or later (Ubuntu 22.04, Debian 12, RHEL 9 or newer), and this one has $HAS"
+  fi
+  fallback "Akatheon Turbo could not be started from $DIR (exit $STARTS; 126 is a folder mounted noexec)"
 fi
 
 # the certificates folder is never part of the change under test. 1.5 (step folder): info/exclude reads a pattern with

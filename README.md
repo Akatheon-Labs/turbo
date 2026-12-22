@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@803a48b0f4c7cf3a3761f9aa5078a6b844d67c9a # v1.5.2
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.3
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@803a48b0f4c7cf3a3761f9aa5078a6b844d67c9a # v1.5.2
+      - uses: akatheon/turbo@<the same SHA> # v1.5.3
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -88,8 +88,9 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.5.1 or 1.5.0: nothing to change, and nothing is recorded again (1.5.2 reads their certificates,
-and they read 1.5.2's). Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
+Upgrading from 1.5.0, 1.5.1 or 1.5.2: nothing to change. Their certificates are read as they are, except in a
+repository with accents or other special characters in file names: there pull requests run every test until main's next
+`refresh`, which records the suite again, once (see the release notes of 1.5.3). Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
 names the suite:
 certificates an earlier Turbo recorded are not read, so pull requests run every test, and say so, until main's next
 `refresh` records the suite again (once, in full, and as long as a first recording takes). That refresh keeps the
@@ -314,6 +315,9 @@ a selected test runs whole, so a run never selects fewer tests than the default.
 
 - **Self-Serve GA Today:** pytest on Python 3.12 or later, and Vitest or Jest on Node 22 or later, on Linux x86_64
   GitHub Actions runners (checked on Ubuntu 22.04 and 24.04). A lane on Python 3.10 or 3.11 runs every test, safely.
+- A job in a container (`container:`) needs `bash`, `git` and `curl` in its image, and glibc 2.34 or later (Ubuntu 22.04,
+  Debian 12, RHEL 9, Amazon Linux 2023 or newer). On an older system, and on Alpine, your command runs as written, every
+  test, and the summary says why.
 - **Guided Design-Partner Preview (CLI):** Playwright, Rust, Go, Ruby RSpec, CircleCI, Buildkite, and Mobile CI
   Gatekeeper, with Akatheon's help ([turbo.akatheon.com](https://turbo.akatheon.com)).
 - `actions/checkout`'s default one-commit checkout is enough: the action fetches the commit its certificates describe
@@ -422,18 +426,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@803a48b0f4c7cf3a3761f9aa5078a6b844d67c9a # v1.5.2
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.3
 ```
 
 `v1` moves to each 1.x release, and `v1.5` to each 1.5.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.5.2`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.5.3`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.5.2 akatheon-turbo-1.5.2-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.5.2-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.5.3 akatheon-turbo-1.5.3-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.5.3-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
