@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.3
+      - uses: akatheon/turbo@579f37d6a624b1aa7ec842a698c33a8b3fce85c6 # v1.5.3
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@<the same SHA> # v1.5.3
+      - uses: akatheon/turbo@579f37d6a624b1aa7ec842a698c33a8b3fce85c6 # v1.5.3
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -426,7 +426,7 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.3
+      - uses: akatheon/turbo@579f37d6a624b1aa7ec842a698c33a8b3fce85c6 # v1.5.3
 ```
 
 `v1` moves to each 1.x release, and `v1.5` to each 1.5.x release, only after that release has passed Akatheon's release
