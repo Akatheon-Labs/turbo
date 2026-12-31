@@ -4,11 +4,75 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.5.4
-SHA256=9b628e12589158e7de9a078ddb814e54ae4bcea0cd057b6b9fd106531843a1e4
+VERSION=1.5.5
+SHA256=2e4ab289d9e5b15c2710fcd20f6c704b093da5a8537fd84115d9fab21bb70506
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 ARG=${1:-}
+
+# 1.5.5: what a command's text holds, read as the program reads it (form155.rs; the same cases hold both): FORM=empty, one or
+# several. One is one simple command; its options may stand on lines of their own, which start with `-`. Any other text
+# runs whole through bash, every test. S is the text, I the place in it.
+form() {
+  local c w start any='' named='' line=''
+  S=$1 I=0 FORM=several
+  while [ "$I" -lt "${#S}" ]; do
+    c=${S:$I:1}
+    case "$c" in
+      ' ' | $'\t') I=$((I + 1)); continue ;;
+      $'\n') line=$any; I=$((I + 1)); continue ;;
+      '#') while [ "$I" -lt "${#S}" ] && [ "${S:$I:1}" != $'\n' ]; do I=$((I + 1)); done; continue ;;
+      \\) if [ "${S:$((I + 1)):1}" = $'\n' ]; then I=$((I + 2)); continue; fi ;;
+      [';&|<>()']) return 0 ;;
+    esac
+    [ -z "$line" ] || [ "$c" = - ] || return 0
+    line='' any=1 start=$I
+    while [ "$I" -lt "${#S}" ]; do
+      case "${S:$I:1}" in
+        [' ;&|<>()'] | $'\t' | $'\n') break ;;
+      esac
+      token || return 0
+    done
+    w=${S:$start:$((I - start))}
+    w=${w//\\$'\n'/}
+    if [ -z "$named" ] && ! [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*[+]?= ]]; then
+      named=1
+      case " ! { } [[ if then elif else fi for while until do done case esac select function coproc . : source eval exec export set unset shift ulimit umask trap command builtin shopt alias unalias declare typeset local readonly read wait hash let return exit cd pushd popd dirs mapfile readarray " in
+        *" $w "*) return 0 ;;
+      esac
+    fi
+  done
+  FORM=empty
+  [ -z "$named" ] || FORM=one
+}
+# past what starts at I: a character, an escaped one, a quoted text, a substitution (fails when it is not closed)
+token() {
+  case "${S:$I:2}" in
+    \\*) I=$((I + 2)) ;;
+    \'*) I=$((I + 1)); closed \' '' ;;
+    '"'*) I=$((I + 1)); closed '"' '\$`' ;;
+    '`'*) I=$((I + 1)); closed '`' '\' ;;
+    '('*) I=$((I + 1)); closed ')' "\\'\"\`\$(" ;;
+    '$(') I=$((I + 2)); closed ')' "\\'\"\`\$(" ;;
+    '${') I=$((I + 2)); closed '}' "\\'\"\`\$" ;;
+    "\$'") I=$((I + 2)); closed \' '\' ;;
+    '$$') I=$((I + 2)) ;;
+    *) I=$((I + 1)) ;;
+  esac
+}
+# past the end $1, with what starts with one of $2 read whole on the way
+closed() {
+  local c
+  while [ "$I" -lt "${#S}" ]; do
+    c=${S:$I:1}
+    if [ "$c" = "$1" ]; then I=$((I + 1)); return 0; fi
+    case "$2" in
+      *"$c"*) token || return 1 ;;
+      *) I=$((I + 1)) ;;
+    esac
+  done
+  return 1
+}
 
 # 1.3.3: Akatheon never blocks a build. When the archive cannot be used (no download, a SHA-256 that does not match, a
 # runner it does not support), nothing of it runs: the test command runs as written, every test, and the step says
@@ -47,15 +111,21 @@ fallback() {
     fi
     exit 0
   fi
-  [ -n "${AKCI_COMMAND:-}" ] || { echo "Akatheon Turbo: no test command" >&2; exit 2; }
-  # the command's words as the action reads them (a bash array, as akatheon-ci does). One that starts with a folder
-  # change (`cd web && npm test`) runs through bash: the array cannot take `&&`, and under set -e its eval ended the step
-  # with exit 2
-  local line=${AKCI_COMMAND#"${AKCI_COMMAND%%[![:space:]]*}"}
-  case "$line" in
-    cd | pushd | cd[[:space:]]* | pushd[[:space:]]*) CMD=(bash -c "$AKCI_COMMAND") ;;
-    *) eval "CMD=($AKCI_COMMAND)" ;;
+  # 1.5.5: one simple command is read as its words, as the action reads them (a bash array). Any other text runs whole
+  # through bash, as GitHub's own `shell: bash` runs a `run:` step: read as words, `npm ci` and `npm test` on two lines were
+  # one command, no test ran and the step passed
+  form "${AKCI_COMMAND:-}"
+  case $FORM in
+    empty) echo "Akatheon Turbo: no test command" >&2; exit 2 ;;
+    # read as a `run:` step reads it: a variable that is not set, and a `$(...)` that fails, end no step there
+    one) set +eu; CMD=(); eval "CMD=($AKCI_COMMAND
+)"; set -eu ;;
+    *) CMD=(bash -eo pipefail -c "$AKCI_COMMAND") ;;
   esac
+  # words that came to nothing (`$TESTS`, not set) are no command: `env` alone would print and pass
+  local word named=''
+  for word in ${CMD[@]+"${CMD[@]}"}; do [[ $word =~ ^[A-Za-z_][A-Za-z0-9_]*[+]?= ]] || [ -z "$word" ] || named=1; done
+  [ -n "$named" ] || { echo "Akatheon Turbo: no test command" >&2; exit 2; }
   # one job of a split suite may be alone here (its download failed) while the others run their shares of the selection:
   # its share of the whole suite is another cut, and a selected test could fall in neither. It runs every test, unsplit,
   # as the program does where it cannot select (action.rs, whole). A cause every job shares keeps the split
@@ -71,9 +141,9 @@ fallback() {
       fi
       i=$((i + 1))
     done
-    if [ "${CMD[0]}" = bash ] && [ "${CMD[1]:-}" = -c ]; then
-      keep=(bash -c "$(printf '%s' "$AKCI_COMMAND" | sed -E 's#[[:space:]]--(splits|group|num-shards|shard-id)[=[:space:]]+[0-9]+##g; s#[[:space:]]--splitting-algorithm[=[:space:]]+[^[:space:]]+##g; s#[[:space:]]--shard[=[:space:]]+[0-9]+/[0-9]+##g; s#[[:space:]]--partition[=[:space:]]+([a-z]+:)?[0-9]+/[0-9]+##g')")
-      [ "${keep[2]}" = "$AKCI_COMMAND" ] || had=0
+    if [ "$FORM" = several ]; then
+      keep=(bash -eo pipefail -c "$(printf '%s' "$AKCI_COMMAND" | sed -E 's#[[:space:]]--(splits|group|num-shards|shard-id)[=[:space:]]+[0-9]+##g; s#[[:space:]]--splitting-algorithm[=[:space:]]+[^[:space:]]+##g; s#[[:space:]]--shard[=[:space:]]+[0-9]+/[0-9]+##g; s#[[:space:]]--partition[=[:space:]]+([a-z]+:)?[0-9]+/[0-9]+##g')")
+      [ "${keep[4]}" = "$AKCI_COMMAND" ] || had=0
     fi
     if [ "${#keep[@]}" != "$had" ]; then
       echo "::notice title=Akatheon Turbo::this job runs every test, without its split: another job's share of the selection is not this job's share of the whole suite"

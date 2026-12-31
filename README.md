@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@bca36e8a29ddbc2b957bd9b8d1bfa657c34fb57b # v1.5.4
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.5
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@bca36e8a29ddbc2b957bd9b8d1bfa657c34fb57b # v1.5.4
+      - uses: akatheon/turbo@<the same SHA> # v1.5.5
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -88,9 +88,9 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.5.0 to 1.5.3: nothing to change. Pull requests go on selecting from the certificates there are, and
-main's next `refresh` records a pytest, Vitest or Jest suite again, once, in full: 1.5.4 records more of what a test
-uses (see its release notes). Coming from 1.5.2 or earlier, a repository with accents or other special characters in file
+Upgrading from 1.5.4: nothing to change, and nothing is recorded again. From 1.5.0 to 1.5.3: nothing to change. Pull
+requests go on selecting from the certificates there are, and main's next `refresh` records a pytest, Vitest or Jest suite
+again, once, in full (see the release notes of 1.5.4). Coming from 1.5.2 or earlier, a repository with accents or other special characters in file
 names runs every test on pull requests until then. Upgrading from 1.4.x or earlier: nothing to change. 1.5 writes certificates in a new format, which
 names the suite:
 certificates an earlier Turbo recorded are not read, so pull requests run every test, and say so, until main's next
@@ -127,7 +127,7 @@ runs, and the summary says so. Recording needs Python 3.12 or later, so a lane o
 | input | default | |
 |---|---|---|
 | `mode` | `shadow` | `shadow`, `enforce`, `record`, `refresh` or `plan` (below) |
-| `command` | (required) | your test command, as you run it today |
+| `command` | (required) | your test command, as you run it today: one command. Put everything else (`npm ci`, a build, `export`) in `run:` steps of their own. Several commands here run as written, every test, with a notice (below) |
 | `working-directory` | | the folder the command runs in, from the workspace, as a `run:` step's `working-directory` (a `uses:` step cannot take GitHub's own key, and a job's `defaults.run.working-directory` does not reach it); the same in the suite's refresh, record, plan and test jobs. The other inputs' paths stay named from the repository's top level |
 | `file-mode` | | `record` and `refresh`: test files to record whole, in one process, one per line (rarely needed: shared fixtures are set up once already) |
 | `record-processes` | | `record` and `refresh` (pytest): how many recording processes run at once (default: one per CPU the job may use, never more than your command's own `-n N`) |
@@ -337,6 +337,10 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   always did; Turbo names tests and files from the top level. Go, RSpec and Playwright in a package folder, and a
   command there that is not a test runner's own (a script, a make target), run every test and keep no certificates,
   and a notice says why.
+- A `command` of several commands, or with shell syntax (a second line, `&&`, `|`, `;`, `>`), runs as written through
+  `bash -eo pipefail`, GitHub's own `shell: bash`: every test runs, the step fails at the first command that fails, no
+  certificates are kept, and a notice says why. Turbo selects for one command, which may stand on several lines (a `\` at
+  a line's end, comments, option lines that start with `-`), or follow one `cd <folder> &&`.
 - Forms Turbo does not follow run as written, with every test, and a notice names the form: a command for every package
   (`pnpm -r`, `npm --workspaces`), a package pattern or more than one package, a shell form beyond one leading `cd`, and
   a form two versions of a package manager read differently (pnpm 9 and 10 read `pnpm test -- <words>` and
@@ -427,18 +431,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@bca36e8a29ddbc2b957bd9b8d1bfa657c34fb57b # v1.5.4
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.5.5
 ```
 
 `v1` moves to each 1.x release, and `v1.5` to each 1.5.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.5.4`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.5.5`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.5.4 akatheon-turbo-1.5.4-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.5.4-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.5.5 akatheon-turbo-1.5.5-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.5.5-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
